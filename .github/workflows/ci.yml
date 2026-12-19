@@ -1,4 +1,4 @@
-name: Build and Push Image
+name: Build, Push and Update GitOps
 
 on:
   push:
@@ -10,10 +10,10 @@ permissions:
   packages: write
 
 jobs:
-  build-and-push:
+  build-and-update:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout app code
         uses: actions/checkout@v4
 
       - name: Log in to GHCR
@@ -25,3 +25,21 @@ jobs:
           TAG="sha-$(git rev-parse --short HEAD)"
           docker build -t "${IMAGE_NAME}:${TAG}" .
           docker push "${IMAGE_NAME}:${TAG}"
+          echo "IMAGE_FULL=${IMAGE_NAME}:${TAG}" >> "$GITHUB_ENV"
+          echo "IMAGE_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Checkout GitOps repo
+        uses: actions/checkout@v4
+        with:
+          repository: benzoslav/gitOps-tests
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Update manifest and push
+        working-directory: gitops
+        run: |
+          sed -i "s|image: .*|image: ${IMAGE_FULL}|" apps/demo/deployment.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apps/demo/deployment.yaml
+          git diff --cached --quiet || (git commit -m "chore(demo): update image to ${IMAGE_TAG}" && git push)
